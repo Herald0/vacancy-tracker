@@ -2,99 +2,88 @@ package main
 
 import (
 	"bufio"
-	"cmp"
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
+	"v1/vacancy"
 )
 
-var (
-	ErrInvalidSalary      = errors.New("salary must be greater than zero")
-	ErrInvalidSalaryValue = errors.New("salary must be an integer")
-	ErrUnknownGrade       = errors.New("unknown grade")
-	ErrInvalidLimitValue  = errors.New("limit must be an integer")
-	ErrNegativeLimit      = errors.New("limit cannot be negative")
-)
-
-var grades = []string{"junior", "middle", "senior"}
-
-type Vacancy struct {
-	Company string
-	Salary  int
-	Grade   string
-}
-
-func (v Vacancy) PrintInfo() {
-	fmt.Printf("Company: %s, Salary: %d, Grade: %s\n", v.Company, v.Salary, v.Grade)
-}
-
-func (v Vacancy) ValidateVacancy() error {
-	var errs []error
-
-	if v.Salary <= 0 {
-		errs = append(errs, ErrInvalidSalary)
-	}
-	if !slices.Contains(grades, strings.ToLower(v.Grade)) {
-		errs = append(errs, ErrUnknownGrade)
+func ProcessAdd(store *vacancy.VacancyStore, args []string) {
+	if len(args) != 3 {
+		fmt.Println("Требуется формат:\n  add <компания> <грейд> <зп>")
+		return
 	}
 
-	return errors.Join(errs...)
-}
-
-func ProcessAdd(company, grade, salaryStr string, vacancies *[]Vacancy) error {
-	salary, err := strconv.Atoi(salaryStr)
+	salary, err := strconv.Atoi(args[2])
 	if err != nil {
-		return ErrInvalidSalaryValue
+		fmt.Println("Зарплата должна быть целым числом")
+		return
 	}
-	vacancy := Vacancy{
-		Company: company,
-		Salary:  salary,
-		Grade:   grade,
+
+	v, err := vacancy.MakeVacancy(args[0], args[1], salary)
+	if err != nil {
+		if errors.Is(err, vacancy.ErrInvalidSalary) {
+			fmt.Println("Зарплата должна быть положительным числом")
+		}
+		if errors.Is(err, vacancy.ErrUnknownGrade) {
+			fmt.Println("Неизвестный грейд")
+		}
+		return
 	}
-	if err := vacancy.ValidateVacancy(); err != nil {
-		return err
-	}
-	*vacancies = append(*vacancies, vacancy)
-	return nil
+
+	store.Add(v)
+	fmt.Println("Вакансия добавлена!")
 }
 
-func ProcessList(vacancies []Vacancy) {
+func ProcessList(store *vacancy.VacancyStore, args []string) {
+	if len(args) != 0 {
+		fmt.Println("Для вывода списка вакансий введите: list")
+		return
+	}
+
+	vacancies := store.List()
 	if len(vacancies) == 0 {
 		fmt.Println("Вакансии не найдены")
 		return
 	}
+
 	for _, v := range vacancies {
-		v.PrintInfo()
+		fmt.Println(v.Info())
 	}
 }
 
-func ProcessTop(nStr string, vacancies []Vacancy) error {
-	n, err := strconv.Atoi(nStr)
+func ProcessTop(store *vacancy.VacancyStore, args []string) {
+	if len(args) != 1 {
+		fmt.Println("Требуется формат:\n top <N>")
+		return
+	}
+
+	n, err := strconv.Atoi(args[0])
 	if err != nil {
-		return ErrInvalidLimitValue
-	}
-	if n < 0 {
-		return ErrNegativeLimit
-	}
-	if n == 0 || len(vacancies) == 0 {
-		return nil
+		fmt.Println("Количество вакансий должно быть числом")
+		return
 	}
 
-	sortedVacancies := slices.SortedFunc(slices.Values(vacancies), func(a, b Vacancy) int {
-		return cmp.Compare(b.Salary, a.Salary)
-	})
-	for i := 0; i < n && i < len(sortedVacancies); i++ {
-		sortedVacancies[i].PrintInfo()
+	vacancies, err := store.Top(n)
+	if errors.Is(err, vacancy.ErrNegativeLimit) {
+		fmt.Println("Число вакансий не может быть отрицательным")
+		return
 	}
 
-	return nil
+	if len(vacancies) == 0 {
+		fmt.Println("Вакансии не найдены")
+		return
+	}
+
+	for _, v := range vacancies {
+		fmt.Println(v.Info())
+	}
 }
 
 func main() {
-	vacancies := []Vacancy{}
+	store := vacancy.NewVacancyStore()
 	fmt.Println("Программа запущена!")
 
 	scanner := bufio.NewScanner(os.Stdin)
@@ -105,42 +94,11 @@ func main() {
 		}
 		switch parts[0] {
 		case "add":
-			if len(parts) != 4 {
-				fmt.Println("Требуется формат:\n  add <компания> <грейд> <зп>")
-				continue
-			}
-			if err := ProcessAdd(parts[1], parts[2], parts[3], &vacancies); err != nil {
-				if errors.Is(err, ErrInvalidSalaryValue) {
-					fmt.Println("Зарплата должна быть целым числом")
-				}
-				if errors.Is(err, ErrInvalidSalary) {
-					fmt.Println("Зарплата должна быть положительным числом")
-				}
-				if errors.Is(err, ErrUnknownGrade) {
-					fmt.Println("Неизвестный грейд")
-				}
-				continue
-			}
-			fmt.Println("Вакансия добавлена!")
+			ProcessAdd(store, parts[1:])
 		case "list":
-			if len(parts) != 1 {
-				fmt.Println("Для вывода списка вакансий введите: list")
-				continue
-			}
-			ProcessList(vacancies)
+			ProcessList(store, parts[1:])
 		case "top":
-			if len(parts) != 2 {
-				fmt.Println("Требуется формат:\n  top <N>")
-				continue
-			}
-			if err := ProcessTop(parts[1], vacancies); err != nil {
-				if errors.Is(err, ErrInvalidLimitValue) {
-					fmt.Println("Количество вакансий должно быть числом")
-				}
-				if errors.Is(err, ErrNegativeLimit) {
-					fmt.Println("Число вакансий не может быть отрицательным")
-				}
-			}
+			ProcessTop(store, parts[1:])
 		default:
 			fmt.Println("Неизвестная команда")
 		}
